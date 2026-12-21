@@ -1,0 +1,10 @@
+rules_version: 1.0.3-fallback
+based_on: UAE PINT AE (Peppol PINT billing, UAE jurisdiction) v1.0.3, March 2026
+source: https://docs.peppol.eu/poac/ae/v1.0.3/pint-ae/
+mode: python_fallback
+note: >
+  This is a hand-written Python approximation of the most material PINT AE
+  business rules, used so the MVP validates invoices without the official
+  Schematron toolchain (Saxon). To run the authoritative rules, drop the
+  official .sch / .xslt files alongside this VERSION file and set
+  SCHEMATRON_FALLBACK=false; app.agents.validator.schematron will prefer them.

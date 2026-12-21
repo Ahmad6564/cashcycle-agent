@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: #0b1020;
+  color: #e8ecf4;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+
+@layer components {
+  .card {
+    @apply bg-surface border border-border rounded-xl p-5;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border border-border transition-colors;
+    @apply hover:bg-panel focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply bg-accent text-white border-accent hover:bg-accent/90;
+  }
+  .btn-ghost {
+    @apply border-transparent hover:bg-panel;
+  }
+  .label {
+    @apply text-xs uppercase tracking-wide text-muted;
+  }
+  .input {
+    @apply w-full bg-panel border border-border rounded-lg px-3 py-2 text-sm placeholder:text-muted;
+    @apply focus:outline-none focus:ring-2 focus:ring-accent/40;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium border border-border bg-panel/60;
+  }
+  .table {
+    @apply w-full text-sm;
+  }
+  .table th {
+    @apply text-left text-xs font-semibold uppercase tracking-wide text-muted px-3 py-2 border-b border-border;
+  }
+  .table td {
+    @apply px-3 py-3 border-b border-border/60;
+  }
+}

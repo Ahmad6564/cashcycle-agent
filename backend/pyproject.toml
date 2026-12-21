@@ -28,14 +28,23 @@ dependencies = [
 
 [project.optional-dependencies]
 # Pulled in from Phase 1 onwards; kept separate so the Phase 0 image stays small.
+# `agents` holds the pure-Python deps needed from Phase 1 (validator, matcher,
+# agent base, seed). Heavier extras that need system libraries or large runtimes
+# are split out so the image keeps building: `documents` (weasyprint, Phase 4
+# claim-pack PDFs) and `schematron` (saxonche, optional official PINT AE rules;
+# the Python fallback in app/rules/pint_ae runs without it).
 agents = [
     "anthropic>=0.39,<1.0",
     "lxml>=5.3,<6.0",
     "rapidfuzz>=3.10,<4.0",
-    "saxonche>=12.5",
     "pdfplumber>=0.11,<1.0",
-    "weasyprint>=63.0",
     "pyyaml>=6.0",
+]
+documents = [
+    "weasyprint>=63.0",
+]
+schematron = [
+    "saxonche>=12.5",
 ]
 dev = [
     "pytest>=8.3,<9.0",
@@ -58,6 +67,9 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
+markers = [
+    "integration: exercises a real Postgres; skipped when none is reachable",
+]
 
 [tool.ruff]
 line-length = 90
@@ -66,7 +78,9 @@ src = ["app", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "C4", "SIM", "RUF"]
-ignore = ["B008"]
+# B008: FastAPI Depends() in defaults. RUF001-003: "ambiguous" Unicode — false
+# positives on the app's intentional Arabic (bilingual chases, validator text).
+ignore = ["B008", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]

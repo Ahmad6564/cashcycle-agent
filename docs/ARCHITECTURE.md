@@ -1,68 +1,139 @@
 # Architecture
 
-> Phase 0 records the decisions the scaffold locks in. Component detail is
-> filled in as each phase lands; the blueprint remains the specification.
+## System view
 
-## Shape
+```mermaid
+flowchart LR
+  subgraph Frontend["React dashboard (Vite + Tailwind)"]
+    UI[Overview / Invoices / Approvals / Bank / Reports / Events / Demo]
+  end
 
-Six containers, one command (`make up`):
+  subgraph API["FastAPI (async)"]
+    Invoices[/api/invoices/]
+    Actions[/api/actions/]
+    Bank[/api/bank/]
+    Messages[/api/messages/]
+    Reports[/api/reports/]
+    Events[/api/events/]
+    Demo[/api/demo/]
+  end
 
-| Service | Image | Role |
-|---|---|---|
-| `postgres` | postgres:16-alpine | System of record |
-| `redis` | redis:7-alpine | Event bus and arq timers |
-| `mailpit` | axllent/mailpit | SMTP sink; stands in for real email in dev |
-| `migrate` | backend image | One-shot `alembic upgrade head`, then exits |
-| `api` | backend image | FastAPI: REST + SSE |
-| `worker` | backend image | arq: timers and event handlers |
-| `web` | node:20-alpine | Next.js 14 dashboard and approvals inbox |
+  subgraph Core["Core services"]
+    Bus[Event Bus]
+    FSM[Invoice State Machine]
+    Gate[Approval Gate]
+    PII[PII Masker]
+    Audit[Audit Logger]
+    Clock[Virtual Clock]
+  end
 
-`api` and `worker` share one image and one codebase; they differ only in the
-command they run. `migrate` gates both via
-`depends_on: service_completed_successfully`, so a fresh clone never races the
-schema.
+  subgraph Agents["Agents"]
+    V[Validator]
+    DC[Doc Collector]
+    APN[AP-Navigator]
+    COL[Collector]
+    REC[Reconciler]
+    ESC[Escalation]
+    REP[Reporter]
+  end
 
-## Decisions taken in Phase 0
+  subgraph Adapters
+    ASP[Simulated ASP]
+    SMTP[SMTP Email]
+    BankCSV[Bank CSV]
+    LLM[Anthropic LLM]
+  end
 
-**The state machine, not the LLM, owns the lifecycle.** `invoices.state` is a
-plain string column written only by `core/state_machine.py`. Agents return
-proposals; the transition table decides what is legal.
+  DB[(Postgres)]
+  Worker[arq worker]
 
-**Enums are strings, not PostgreSQL enum types.** Vocabulary changes (a new
-chase level, a new dispute reason) then ship as data rather than as a
-migration, which matches hard rule 6 ("rules are data, not code"). The cost is
-that the database will not reject an unknown value — the state machine and the
-Pydantic schemas do that instead.
+  UI <--> API
+  API --> Core
+  Core --> Agents
+  Agents --> Adapters
+  Core --> DB
+  Worker --> Core
+  Agents -.narrative only.-> LLM
+```
 
-**`bank_statements` exists even though section 3.1 does not list it.**
-`bank_lines.statement_id` implies a parent; the table records the uploaded
-file, its period and the column map used to parse it, which the reconciler
-needs for audit and re-parsing.
+## Invoice state machine (the single authority)
 
-**`events.idempotency_key` is unique per tenant.** Hard rule 7 requires
-handlers to be safe to re-run; a unique key makes re-delivery a cheap no-op
-rather than a correctness argument.
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> VALIDATED : validator.passed
+  DRAFT --> VALIDATION_FAILED : validator.failed
+  VALIDATION_FAILED --> DRAFT : docs.collected
+  VALIDATED --> SENT : asp.accepted
+  VALIDATED --> VALIDATION_FAILED : asp.rejected
+  SENT --> ACKNOWLEDGED : buyer.ack
+  SENT --> REJECTED_BY_BUYER : buyer.rejected
+  SENT --> CHASING : timer.chase_due
+  ACKNOWLEDGED --> CHASING : timer.chase_due
+  CHASING --> PROMISED : message.inbound (promise)
+  PROMISED --> CHASING : timer.promise_check (not paid)
+  CHASING --> DISPUTED : message.inbound (dispute)
+  DISPUTED --> CHASING : dispute.resolved
+  SENT --> PAID : bank.match_applied (full)
+  CHASING --> PAID : bank.match_applied (full)
+  PROMISED --> PAID : bank.match_applied (full)
+  SENT --> PARTIALLY_PAID : bank.match_applied (partial)
+  CHASING --> PARTIALLY_PAID : bank.match_applied (partial)
+  PARTIALLY_PAID --> PAID : bank.match_applied (full)
+  CHASING --> ESCALATED : timer.overdue_check
+  ESCALATED --> WRITTEN_OFF : user.write_off
+  REJECTED_BY_BUYER --> DRAFT : docs.collected
+```
 
-**`audit_events` has no `updated_at`.** It is append-only by design (checklist
-item in section 15), and no update or delete endpoint will be written for it.
+## Request lifecycle: POST /api/invoices + validate
 
-**Money is `NUMERIC(18,2)` everywhere**, asserted by a test, so no float ever
-touches an invoice total.
+```mermaid
+sequenceDiagram
+  participant UI
+  participant API as /api/invoices
+  participant Svc as orchestrator.service
+  participant Bus as EventBus
+  participant FSM
+  participant Val as Validator
+  participant ASP
+  participant DB as Postgres
+  UI->>API: POST invoice payload
+  API->>Svc: create_invoice(validate_now)
+  Svc->>DB: INSERT invoice + supporting_docs
+  Svc->>Bus: publish invoice.validate_requested
+  Bus->>FSM: apply(DRAFT, validate_requested) → fx: validator.run
+  Bus->>Val: run(ctx)
+  Val->>DB: save validation_result + PINT XML
+  Val->>Bus: validator.passed | validator.failed
+  Bus->>FSM: apply → DRAFT→VALIDATED | VALIDATION_FAILED
+  FSM->>Bus: fx: asp.submit | doc_collector.run
+  Bus->>ASP: submit_sync  (if passed)
+  ASP->>Bus: asp.accepted → SENT  (triggers APNavigator predict)
+  API->>UI: InvoiceDetail (final state)
+```
 
-**Health is split.** `/health` is dependency-free, so a container healthcheck
-never fails because Postgres is slow to start. `/health/ready` actually probes
-Postgres and Redis and reports `degraded` rather than raising — poll it before
-running a demo.
+## Data flow: approval + egress
 
-## Tenant isolation
+Nothing leaves the system except through an `Action` created by an agent and
+routed through the Approval Gate.
 
-Every table except `tenants` carries `tenant_id` with a foreign key and an
-index; `tests/test_models.py` fails the build if a new model forgets either.
-Query-level enforcement arrives with the repository layer in Phase 1.
+```mermaid
+flowchart LR
+  AgentProposal[Agent: ActionProposal] --> Gate{Approval Gate}
+  Gate -- policy allows --> Executor
+  Gate -- needs human --> Inbox[Approvals inbox]
+  Inbox -- approve/reject --> Gate
+  Executor --> SMTP
+  Executor --> MessagesDB[(messages)]
+  Executor --> MatchDB[(matches)]
+```
 
-## What Phase 0 does not include
+## Hard rules (invariants)
 
-No state machine, agents, PII masking, approval gate, rules or seed data yet —
-those are Phases 1-4. The `app/agents/*`, `app/adapters/` and `app/rules/`
-packages exist as empty packages so later phases add files rather than
-restructure.
+1. **Only the state machine writes `invoices.state`.** Agents never do.
+2. **Only the Approval Gate performs side effects.** Agents only propose.
+3. **Events are append-only** and deduped by `(tenant_id, idempotency_key)`.
+4. **PII masks every body** before it reaches an LLM or an LLM-adjacent log.
+5. **LLMs produce narrative only.** Every number is deterministic.
+6. **Policies are data**, not code — tenants can change them without a migration.
+7. **Tenants scope every query** via `tenant_id`; no router skips it.

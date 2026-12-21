@@ -22,6 +22,8 @@ htmlcov/
 node_modules/
 .next/
 out/
+dist/
+.vite/
 npm-debug.log*
 .eslintcache
 *.tsbuildinfo
@@ -41,3 +43,6 @@ backend/app/seed/data/
 Thumbs.db
 .idea/
 .vscode/
+
+# --- Claude outputs (local scratch, not source) ---------------------------
+Claude outputs/

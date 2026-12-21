@@ -1,0 +1,33 @@
+# Escalation policy (blueprint 5.6 / Appendix B). Thresholds are days overdue;
+# `options` lists the levers allowed at each level, in preference order. Legal
+# forum limits are data, not code, and are advisory — a human confirms with
+# counsel before anything is filed.
+levels:
+  1:
+    days_overdue: 7
+    options: [early_payment_discount, financing_referral]
+  2:
+    days_overdue: 21
+    options: [early_payment_discount, financing_referral, small_claims_pack]
+  3:
+    days_overdue: 45
+    options: [small_claims_pack, financing_referral]
+
+early_payment_discount:
+  max_pct: 2.0
+  validity_days: 7
+
+financing_referral:
+  estimated_advance_pct: 80
+
+small_claims:
+  forum_rules:
+    DIFC_SCT:
+      max_amount_aed: 500000
+      note: "Subject to DIFC opt-in / jurisdiction — confirm with counsel."
+    onshore_payment_order:
+      note: "For undisputed, documented debts — confirm with counsel."
+
+# Below this buyer reliability (0-100), prefer the firmest option available at
+# the level (treats the buyer as high-risk).
+high_risk_reliability_below: 40

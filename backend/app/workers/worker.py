@@ -1,8 +1,7 @@
 """arq worker entry point.
 
-Phase 0 registers only a heartbeat job so `docker compose up` brings up a
-worker that provably connects to Redis. Chase timers, promise checks and
-overdue sweeps are registered here from Phase 2 onwards (blueprint 13).
+Registers the heartbeat plus the invoice-validation job (blueprint 13). Chase
+timers, promise checks and overdue sweeps are added in later Phase 2 steps.
 """
 
 from __future__ import annotations
@@ -14,14 +13,13 @@ from arq.connections import RedisSettings
 from arq.cron import cron
 
 from app.config import get_settings
+from app.workers.jobs import (
+    generate_weekly_report,
+    heartbeat,
+    process_invoice_validation,
+)
 
 logger = logging.getLogger(__name__)
-
-
-async def heartbeat(ctx: dict[str, Any]) -> str:
-    """Prove the worker loop is alive; replaced by real sweeps in Phase 2."""
-    logger.info("worker heartbeat")
-    return "ok"
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -35,7 +33,9 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     """arq picks this class up via `arq app.workers.worker.WorkerSettings`."""
 
-    functions: ClassVar[list] = [heartbeat]
+    functions: ClassVar[list] = [
+        heartbeat, process_invoice_validation, generate_weekly_report,
+    ]
     cron_jobs: ClassVar[list] = [cron(heartbeat, minute={0, 30}, run_at_startup=True)]
     on_startup = startup
     on_shutdown = shutdown

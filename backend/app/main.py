@@ -12,7 +12,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.api.actions import router as actions_router
+from app.api.bank import router as bank_router
+from app.api.demo import router as demo_router
+from app.api.events import router as events_router
 from app.api.health import router as health_router
+from app.api.invoices import router as invoices_router
+from app.api.messages import router as messages_router
+from app.api.reports import router as reports_router
 from app.config import Settings, get_settings
 
 
@@ -42,6 +49,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the API prefix (for the frontend).
     app.include_router(health_router)
     app.include_router(health_router, prefix=settings.api_prefix)
+
+    # Domain routers (blueprint 11); more are added in later phases.
+    app.include_router(invoices_router, prefix=settings.api_prefix)
+    app.include_router(actions_router, prefix=settings.api_prefix)
+    app.include_router(bank_router, prefix=settings.api_prefix)
+    app.include_router(reports_router, prefix=settings.api_prefix)
+    app.include_router(demo_router, prefix=settings.api_prefix)
+    app.include_router(messages_router, prefix=settings.api_prefix)
+    app.include_router(events_router, prefix=settings.api_prefix)
 
     return app
 

@@ -1,0 +1,25 @@
+# Chase cadence (blueprint 5.4). Offsets are days relative to the invoice due
+# date (negative = before due). Levels are sent in order, one per sweep, when
+# today has reached the level's offset. Risk drives the Approval Gate.
+default:
+  - name: L0
+    offset_days_from_due: -3
+    tone: friendly
+    channel: email
+    risk: low
+  - name: L1
+    offset_days_from_due: 1
+    tone: polite
+    channel: email
+    risk: low
+  - name: L2
+    offset_days_from_due: 7
+    tone: firm
+    channel: email
+    cc_approver: true
+    risk: medium
+  - name: L3
+    offset_days_from_due: 14
+    tone: formal
+    channel: email
+    risk: high

@@ -20,7 +20,7 @@ COPY pyproject.toml ./
 # /app/app either way.
 RUN mkdir -p app && touch app/__init__.py \
     && python -m pip install --upgrade pip setuptools wheel \
-    && python -m pip install -e ".[dev]"
+    && python -m pip install -e ".[dev,agents]"
 
 COPY alembic.ini ./
 COPY alembic ./alembic
